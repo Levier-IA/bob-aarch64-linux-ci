@@ -5,7 +5,11 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest, macos-26, macos-14]
+    runs-on: ${{ matrix.os }}
     env:
       RATTLE_TAG: v0.1.3-arm64-macos   # the pairing documented in Bob's tools/macos/README.md
     steps:
@@ -51,5 +55,5 @@ jobs:
           shasum -a 256 out/bob-linux-aarch64 | tee out/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: bob-linux-aarch64
+          name: bob-linux-aarch64-${{ matrix.os }}
           path: out/
