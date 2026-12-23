@@ -1,0 +1,55 @@
+name: bob-aarch64-linux
+# Experiment: cross-compile Bndrwe/bob to a static ARM64 Linux ELF with the community
+# xymoxy/rattle fork (macOS arm64 compiler, --target aarch64-linux). Unofficial / unproved.
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-14
+    env:
+      RATTLE_TAG: v0.1.3-arm64-macos   # the pairing documented in Bob's tools/macos/README.md
+    steps:
+      - name: Checkout Bob
+        run: git clone --depth 1 https://github.com/Bndrwe/bob.git bob && git -C bob rev-parse HEAD
+      - name: Checkout Rattle fork (sources for rattle/library)
+        run: git clone --depth 1 --branch "$RATTLE_TAG" https://github.com/xymoxy/rattle.git rattle-fork && git -C rattle-fork rev-parse HEAD
+      - name: Fetch prebuilt compiler (sha256-verified)
+        working-directory: rattle-fork
+        run: |
+          mkdir -p build && cd build
+          base="https://github.com/xymoxy/rattle/releases/download/${RATTLE_TAG}"
+          curl -fsSLO "$base/rattle-${RATTLE_TAG}.tar.gz"
+          curl -fsSLO "$base/rattle-${RATTLE_TAG}.tar.gz.sha256"
+          cat "rattle-${RATTLE_TAG}.tar.gz.sha256"
+          shasum -a 256 -c "rattle-${RATTLE_TAG}.tar.gz.sha256"
+          tar xzf "rattle-${RATTLE_TAG}.tar.gz"
+          find . -maxdepth 2 -name rattle -o -name 'libantt_facade.dylib'
+          # tarball may nest the files: flatten into build/
+          for f in rattle libantt_facade.dylib; do p=$(find . -name "$f" -type f | head -1); [ -n "$p" ] && [ "$p" != "./$f" ] && mv "$p" "./$f" || true; done
+          chmod +x rattle
+          ./rattle --help | head -5 || true
+      - name: Build Bob for aarch64-linux
+        run: |
+          set -eux
+          L="$PWD/rattle-fork/rattle/library"
+          B="$PWD/bob"
+          mkdir -p out
+          rattle-fork/build/rattle build --unproved --target aarch64-linux \
+            -O3 --whole-program --no-fallback --threads 3 \
+            --crate-name bob --output out/bob-linux-aarch64 \
+            --library-crates core,os,access,heap,global,alloc,std \
+            core=$L/core/src/lib.rt \
+            os=$L/os/src/lib.rt,core \
+            global=$L/global/src/lib.rt,core \
+            access=$L/access/src/lib.rt,core,os \
+            alloc=$L/alloc/src/lib.rt,core,global \
+            heap=$L/heap/src/lib.rt,core,os,access,alloc \
+            std=$L/std/src/lib.rt,core,os,access,heap,global,alloc \
+            kernel=$B/kernel/src/lib.rt,core,std \
+            bob=$B/src/main.rt,core,std,kernel
+          ls -la out; file out/bob-linux-aarch64 || true
+          shasum -a 256 out/bob-linux-aarch64 | tee out/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bob-linux-aarch64
+          path: out/
